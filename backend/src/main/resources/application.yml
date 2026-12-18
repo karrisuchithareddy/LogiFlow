@@ -45,3 +45,8 @@ logging:
   level:
     com.logiflow: INFO
     org.flywaydb: INFO
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:3600000}

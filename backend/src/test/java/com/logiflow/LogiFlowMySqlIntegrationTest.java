@@ -21,6 +21,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -36,6 +37,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @Transactional
+@TestPropertySource(properties = {
+    "app.jwt.secret=test-only-hs256-jwt-secret-key-at-least-32-bytes-long"
+})
 @EnabledIfEnvironmentVariable(named = "DB_PASSWORD", matches = ".+")
 class LogiFlowMySqlIntegrationTest {
 

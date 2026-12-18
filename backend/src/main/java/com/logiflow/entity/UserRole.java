@@ -1,7 +1,7 @@
 package com.logiflow.entity;
 
 public enum UserRole {
-    ADMIN,
-    OPS_USER,
+    PLATFORM_ADMIN,
+    PARTNER_ADMIN,
     PARTNER_USER
 }
