@@ -31,6 +31,11 @@ spring:
     serialization:
       write-dates-as-timestamps: false
 
+  servlet:
+    multipart:
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:10MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:11MB}
+
 management:
   endpoints:
     web:
@@ -50,3 +55,11 @@ app:
   jwt:
     secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  bootstrap:
+    admin:
+      email: ${BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+      full-name: ${BOOTSTRAP_ADMIN_NAME:Platform Administrator}
+  upload:
+    storage-dir: ${UPLOAD_STORAGE_DIR:./storage/uploads}
+    max-file-size-bytes: ${UPLOAD_MAX_FILE_SIZE_BYTES:10485760}

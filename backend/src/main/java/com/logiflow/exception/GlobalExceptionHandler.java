@@ -16,6 +16,9 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Clock;
@@ -76,15 +79,57 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
         HttpMessageNotReadableException.class,
         MissingServletRequestParameterException.class,
-        MethodArgumentTypeMismatchException.class
+        MissingServletRequestPartException.class,
+        MethodArgumentTypeMismatchException.class,
+        MultipartException.class,
+        InvalidFileUploadException.class,
+        CsvParsingException.class
     })
-    public ResponseEntity<ApiErrorResponse> handleMalformedRequest(
+    public ResponseEntity<ApiErrorResponse> handleBadRequest(
+        Exception ex,
+        HttpServletRequest request
+    ) {
+        String message = switch (ex) {
+            case InvalidFileUploadException invalid -> invalid.getMessage();
+            case CsvParsingException csvError -> csvError.getMessage();
+            case MissingServletRequestPartException missingPart ->
+                "Required file part '" + missingPart.getRequestPartName() + "' is missing.";
+            case MultipartException ignored -> "Invalid multipart file upload request.";
+            default -> "Malformed or invalid request payload.";
+        };
+        return buildResponse(
+            HttpStatus.BAD_REQUEST,
+            message,
+            request.getRequestURI(),
+            List.of()
+        );
+    }
+
+    @ExceptionHandler({
+        MaxUploadSizeExceededException.class,
+        FileTooLargeException.class
+    })
+    public ResponseEntity<ApiErrorResponse> handlePayloadTooLarge(
         Exception ex,
         HttpServletRequest request
     ) {
         return buildResponse(
-            HttpStatus.BAD_REQUEST,
-            "Malformed or invalid request payload.",
+            HttpStatus.PAYLOAD_TOO_LARGE,
+            "Uploaded file exceeds the maximum allowed size.",
+            request.getRequestURI(),
+            List.of()
+        );
+    }
+
+    @ExceptionHandler(FileStorageException.class)
+    public ResponseEntity<ApiErrorResponse> handleFileStorageException(
+        FileStorageException ex,
+        HttpServletRequest request
+    ) {
+        log.error("File storage failure on path={}", request.getRequestURI(), ex);
+        return buildResponse(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            "Failed to store uploaded file.",
             request.getRequestURI(),
             List.of()
         );
@@ -129,9 +174,9 @@ public class GlobalExceptionHandler {
         );
     }
 
-    @ExceptionHandler(DuplicateResourceException.class)
-    public ResponseEntity<ApiErrorResponse> handleDuplicate(
-        DuplicateResourceException ex,
+    @ExceptionHandler({DuplicateResourceException.class, InvalidUploadStateException.class})
+    public ResponseEntity<ApiErrorResponse> handleConflict(
+        RuntimeException ex,
         HttpServletRequest request
     ) {
         return buildResponse(
