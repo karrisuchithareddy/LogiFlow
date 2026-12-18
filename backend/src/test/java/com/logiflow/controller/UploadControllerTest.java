@@ -3,7 +3,11 @@ package com.logiflow.controller;
 import com.logiflow.config.PasswordConfig;
 import com.logiflow.config.SecurityConfig;
 import com.logiflow.config.TimeConfig;
+import com.logiflow.dto.ProcessingLogEntryResponse;
+import com.logiflow.dto.UploadJobSummaryResponse;
+import com.logiflow.dto.UploadRejectionResponse;
 import com.logiflow.entity.FileStatus;
+import com.logiflow.entity.LogLevel;
 import com.logiflow.entity.Partner;
 import com.logiflow.entity.Shipment;
 import com.logiflow.entity.UploadJob;
@@ -29,12 +33,14 @@ import com.logiflow.service.ShipmentRowValidator;
 import com.logiflow.service.UploadProcessingCoordinator;
 import com.logiflow.service.UploadProcessingFailureService;
 import com.logiflow.service.UploadProcessingService;
+import com.logiflow.service.UploadQueryService;
 import com.logiflow.service.UploadService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -48,6 +54,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +65,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -70,6 +78,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     UploadProcessingCoordinator.class,
     UploadProcessingService.class,
     UploadProcessingFailureService.class,
+    UploadQueryService.class,
     ShipmentRowValidator.class,
     CsvFileValidator.class,
     CsvParserService.class,
@@ -420,5 +429,93 @@ class UploadControllerTest {
             )
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void listsUploadHistoryDetailsAndRejectionsWithPartnerIsolation() throws Exception {
+        String partner5Token = tokenFor(20L, "user@acme.example", UserRole.PARTNER_USER, 5L);
+        String platformAdminToken = tokenFor(1L, "platform@logiflow.example", UserRole.PLATFORM_ADMIN, null);
+
+        UploadJobSummaryResponse jobSummary = new UploadJobSummaryResponse(
+            101L,
+            5L,
+            "daily.csv",
+            FileStatus.COMPLETED_WITH_ERRORS,
+            4,
+            2,
+            2,
+            1,
+            Instant.parse("2026-12-18T10:00:00Z"),
+            Instant.parse("2026-12-18T10:01:00Z")
+        );
+        when(uploadJobRepository.findSummariesByPartnerId(5L, Pageable.unpaged())).thenReturn(List.of(jobSummary));
+        when(uploadJobRepository.findSummaryByIdAndPartnerId(101L, 5L)).thenReturn(Optional.of(jobSummary));
+        when(uploadJobRepository.findSummaryByIdAndPartnerId(902L, 5L)).thenReturn(Optional.empty());
+        when(processingLogRepository.findEntriesByUploadJobId(101L)).thenReturn(List.of(
+            new ProcessingLogEntryResponse(1L, LogLevel.INFO, "Processing started.", Instant.parse("2026-12-18T10:00:10Z"))
+        ));
+        when(validationErrorRepository.findRejectionsByUploadJobId(101L)).thenReturn(List.of(
+            new UploadRejectionResponse(11L, 101L, 3, "SHIP_BAD", "weight must be greater than 0.", Instant.parse("2026-12-18T10:00:20Z"))
+        ));
+
+        mockMvc.perform(
+                get("/api/uploads")
+                    .param("partnerId", "999")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + partner5Token)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)))
+            .andExpect(jsonPath("$[0].id").value(101))
+            .andExpect(jsonPath("$[0].originalFilename").value("daily.csv"))
+            .andExpect(jsonPath("$[0].fileStatus").value("COMPLETED_WITH_ERRORS"))
+            .andExpect(jsonPath("$[0].completedAt").value("2026-12-18T10:01:00Z"));
+
+        mockMvc.perform(
+                get("/api/uploads/101")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + partner5Token)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(101))
+            .andExpect(jsonPath("$.summaryMessage").value(containsString("4 records")))
+            .andExpect(jsonPath("$.processingLogs", hasSize(1)))
+            .andExpect(content().string(not(containsString("partner_5"))));
+
+        mockMvc.perform(
+                get("/api/uploads/101/rejections")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + partner5Token)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)))
+            .andExpect(jsonPath("$[0].rowNumber").value(3))
+            .andExpect(jsonPath("$[0].shipmentId").value("SHIP_BAD"))
+            .andExpect(jsonPath("$[0].errorReason").value("weight must be greater than 0."));
+
+        // Cross-partner or non-existent upload job returns 404 to prevent existence disclosure
+        mockMvc.perform(
+                get("/api/uploads/902")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + partner5Token)
+            )
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.message").value("Upload job not found."));
+
+        mockMvc.perform(
+                get("/api/uploads/902/rejections")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + partner5Token)
+            )
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.message").value("Upload job not found."));
+
+        // Unauthenticated -> 401
+        mockMvc.perform(get("/api/uploads")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/uploads/101")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/uploads/101/rejections")).andExpect(status().isUnauthorized());
+
+        // PLATFORM_ADMIN -> 403
+        mockMvc.perform(get("/api/uploads").header(HttpHeaders.AUTHORIZATION, "Bearer " + platformAdminToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/uploads/101").header(HttpHeaders.AUTHORIZATION, "Bearer " + platformAdminToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/uploads/101/rejections").header(HttpHeaders.AUTHORIZATION, "Bearer " + platformAdminToken))
+            .andExpect(status().isForbidden());
     }
 }

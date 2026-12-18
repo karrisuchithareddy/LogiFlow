@@ -83,7 +83,8 @@ public class GlobalExceptionHandler {
         MethodArgumentTypeMismatchException.class,
         MultipartException.class,
         InvalidFileUploadException.class,
-        CsvParsingException.class
+        CsvParsingException.class,
+        InvalidQueryFilterException.class
     })
     public ResponseEntity<ApiErrorResponse> handleBadRequest(
         Exception ex,
@@ -92,6 +93,9 @@ public class GlobalExceptionHandler {
         String message = switch (ex) {
             case InvalidFileUploadException invalid -> invalid.getMessage();
             case CsvParsingException csvError -> csvError.getMessage();
+            case InvalidQueryFilterException filterError -> filterError.getMessage();
+            case MethodArgumentTypeMismatchException mismatch ->
+                "Invalid value for parameter '" + mismatch.getName() + "'.";
             case MissingServletRequestPartException missingPart ->
                 "Required file part '" + missingPart.getRequestPartName() + "' is missing.";
             case MultipartException ignored -> "Invalid multipart file upload request.";
