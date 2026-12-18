@@ -1,14 +1,24 @@
 package com.logiflow.exception;
 
+import com.logiflow.config.PasswordConfig;
+import com.logiflow.config.SecurityConfig;
 import com.logiflow.config.TimeConfig;
+import com.logiflow.repository.UserRepository;
+import com.logiflow.security.CustomUserDetailsService;
+import com.logiflow.security.JwtAuthenticationFilter;
+import com.logiflow.security.JwtService;
+import com.logiflow.security.RestAccessDeniedHandler;
+import com.logiflow.security.RestAuthenticationEntryPoint;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,16 +35,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = GlobalExceptionHandlerTest.DummyValidationController.class)
-@AutoConfigureMockMvc(addFilters = false)
 @Import({
     GlobalExceptionHandlerTest.DummyValidationController.class,
     GlobalExceptionHandler.class,
-    TimeConfig.class
+    TimeConfig.class,
+    PasswordConfig.class,
+    JwtService.class,
+    CustomUserDetailsService.class,
+    JwtAuthenticationFilter.class,
+    RestAuthenticationEntryPoint.class,
+    RestAccessDeniedHandler.class,
+    SecurityConfig.class
 })
+@TestPropertySource(properties = {
+    "app.jwt.secret=test-only-hs256-jwt-secret-key-at-least-32-bytes-long"
+})
+@WithMockUser(roles = "PLATFORM_ADMIN")
 class GlobalExceptionHandlerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private UserRepository userRepository;
 
     @RestController
     @RequestMapping("/test-errors")
