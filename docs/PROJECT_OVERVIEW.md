@@ -40,25 +40,29 @@ LogiFlow solves these problems using a **modular monolith** web application:
 
 | User Role | Description | Primary Responsibilities & Access |
 | --- | --- | --- |
-| **Platform Admin (`ADMIN`)** | Internal operations lead or system administrator | Manage partners, configure partner column mappings and validation rules, view all upload jobs, monitor processing logs, and manage users. |
-| **Operations Analyst (`OPS_USER`)** | Internal logistics coordinator | Review validation errors across assigned/managed partners, trigger safe retries, and verify clean shipment ingestion. |
-| **Logistics Partner (`PARTNER_USER`)** | External carrier or fulfillment partner representative | Upload CSV shipment files for their own partner organization, monitor their own job progress, and inspect validation errors for their own uploads only. |
+| **Platform Admin (`PLATFORM_ADMIN`)** | Internal platform administrator (`partner_id` is `NULL`) | Onboard and view all logistics partners; oversee platform configuration and operations as features are added. |
+| **Partner Admin (`PARTNER_ADMIN`)** | Administrative user for a single logistics partner | View their own partner profile and manage partner-scoped operations (strictly isolated to their own `partner_id`). |
+| **Partner User (`PARTNER_USER`)** | Standard carrier or fulfillment partner representative | View their own partner profile and (in upcoming stages) upload CSV files and inspect errors for their own `partner_id` only. |
 
 > **Partner-Level Isolation:** A partner user can never view, download, or modify files, shipments, or errors belonging to another partner.
 
 ---
 
-## 5. Main Features
+## 5. Main Features (Implemented vs. Planned)
 
-- **Role-Based Authentication:** Secure login using **Spring Security** and stateless **JWT** tokens.
-- **Partner Onboarding & Mapping:** Register partners and map partner-specific CSV columns to standard shipment fields.
-- **Configurable Validation Rules:** Enforce required fields, data types, allowed status codes, weight/value bounds, and date formats.
-- **Private CSV Upload & Storage:** Upload CSV files via REST API and store raw files privately in AWS S3 (no public URLs).
-- **Chunked Batch Ingestion:** Process small or large CSV files reliably with Spring Batch, supporting safe retries without duplicating valid rows.
-- **Per-Partner Duplicate Prevention:** Enforce shipment uniqueness per partner so two different partners do not collide, while duplicates within the same partner are caught cleanly.
-- **Detailed Error Reporting:** Persist row-level error reasons (`validation_errors`) and job lifecycle events (`processing_logs`).
-- **Interactive Dashboard:** React UI to upload files, track job status, inspect valid vs. rejected summaries, and review errors.
-- **API Documentation:** Interactive REST API documentation via Swagger / OpenAPI.
+**Implemented (Stages 2–3):**
+- **Role-Based Authentication:** Secure login using **Spring Security**, BCrypt password hashing, and stateless HS256 **JWT** tokens (`POST /api/auth/login`, `GET /api/auth/me`).
+- **Environment-Based Admin Bootstrap:** Idempotent creation of the initial `PLATFORM_ADMIN` from environment variables (`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`).
+- **Partner Management & Tenant Isolation:** `PLATFORM_ADMIN`-only partner creation and listing (`POST /api/partners`, `GET /api/partners`) and partner-isolated retrieval (`GET /api/partners/{id}`) enforced in the service layer.
+- **Database Schema & Health:** Flyway `V1__create_initial_schema.sql` (6 core tables) with Hibernate `validate`, `GET /api/health`, Actuator `/actuator/health`, and standardized JSON error responses.
+
+**Planned for Remaining v1 Stages (Pending):**
+- **CSV Upload & Parsing:** Upload CSV shipment files and parse rows in batches using Spring Batch and Apache Commons CSV.
+- **Configurable Column Mapping & Validation Rules:** Map partner CSV headers (`partner_mappings`) and enforce validation rules (`validation_rules`).
+- **Per-Partner Duplicate Prevention:** Enforce shipment uniqueness per partner (`(partner_id, shipment_id)`) during ingestion and support safe retries.
+- **Detailed Error Reporting & Logs:** Persist row-level `validation_errors` and job `processing_logs` during CSV runs and expose reporting APIs.
+- **Optional AWS S3 Storage:** Private object storage for uploaded raw CSV files.
+- **Interactive Dashboard & OpenAPI:** React + TypeScript + Tailwind UI and Swagger/OpenAPI API docs.
 
 ---
 
@@ -84,7 +88,7 @@ LogiFlow solves these problems using a **modular monolith** web application:
 
 Version 1 focuses on delivering a rock-solid, end-to-end core workflow:
 
-1. **Modular Monolith Backend:** One deployable Spring Boot application organized into clean internal modules (`auth`, `partner`, `upload`, `batch`, `shipment`, `reporting`).
+1. **Modular Monolith Backend:** One deployable Spring Boot application organized into clean layered packages (`config`, `controller`, `dto`, `entity`, `exception`, `repository`, `security`, `service`).
 2. **Authentication & Authorization:** JWT login, role-based endpoints, and strict partner-level data isolation.
 3. **Partner Configuration:** CRUD APIs for partners, CSV column mappings, and validation rules.
 4. **CSV Upload & Private S3 Storage:** Upload endpoint that saves the raw CSV to a private AWS S3 bucket and creates an `upload_jobs` entry.

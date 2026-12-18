@@ -58,6 +58,7 @@ coverage/
 
 # --- Logs & Temporary Files ---
 logs/
+storage/
 *.log
 tmp/
 temp/
